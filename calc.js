@@ -57,6 +57,11 @@
   }
   const cap = (o) => o[0].toUpperCase() + o.slice(1);
 
+  /* Gold is either a gift (its ID starts with "gift-") or bought with Zeyad's savings.
+     Gold bought since the start month comes out of his savings; earlier gold is already in the starting balance. */
+  const isGift = (g) => String(g.ID).startsWith('gift-');
+  const paidGold = (s) => live(s.gold).filter((g) => !isGift(g) && g.Date >= s.settings.start_month + '-01');
+
   /* Where everyone stands on a date. After today it adds deposits still due and profit still to come. */
   function position(s, D, today) {
     const future = D > today, out = {};
@@ -72,6 +77,7 @@
       const a = n(x.Amount);
       if (x.Type === 'withdrawal') { out[x.Owner].total -= a; out[x.Owner].out += a; } else { out[x.Owner].total += a; out[x.Owner].extra += a; }
     });
+    paidGold(s).forEach((g) => { if (g.Date <= D) out.zeyad.total -= n(g.Cost); });
     live(s.investments).forEach((i) => {
       if (!i.Start || i.Start > D) return;
       const v = invest(i), ended = i.Received ? i.Received <= D : (future && i.Maturity <= D);
@@ -114,17 +120,18 @@
   function ledger(s, o, today) {
     const L = [];
     s.deposits.forEach((d) => { const st = STREAMS.find((x) => x.id === d.Stream); if (st && st.owner === o && d.Status === 'received') L.push({ date: d.Date, label: 'Monthly deposit' + (o === 'zeyad' ? ' from ' + cap(st.payer) : ''), amount: n(d.Amount) }); });
-    live(s.moves).forEach((x) => { if (x.Owner === o) L.push({ date: x.Date, label: x.Note || (x.Type === 'withdrawal' ? 'Withdrawal' : 'Extra deposit'), amount: (x.Type === 'withdrawal' ? -1 : 1) * n(x.Amount) }); });
+    live(s.moves).forEach((x) => { if (x.Owner === o) L.push({ date: x.Date, label: x.Note || (x.Type === 'withdrawal' ? 'Withdrawal' : o === 'zeyad' ? 'Gift' : 'Extra deposit'), amount: (x.Type === 'withdrawal' ? -1 : 1) * n(x.Amount) }); });
     live(s.investments).forEach((i) => {
       const w = invest(i).own[o]; if (!w.put) return;
       if (w.fee && i.Start <= today) L.push({ date: i.Start, label: i.Name + ' fee', amount: -w.fee });
       if (i.Received) L.push({ date: i.Received, label: i.Name + ' profit', amount: w.profit });
     });
+    if (o === 'zeyad') paidGold(s).forEach((g) => L.push({ date: g.Date, label: 'Gold bought, ' + g.Weight + ' g', amount: -n(g.Cost) }));
     L.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     L.push({ date: s.settings.start_month + '-01', label: 'Starting balance', amount: n(s.settings['start_' + o]) });
     return L;
   }
 
-  const Calc = { OWNERS, STREAMS, n, cap, days, iso, utc, addMonths, monthEnd, months, live, dueDate, rate, deposit, invest, position, goldWeight, zakatDates, zakat, ledger };
+  const Calc = { OWNERS, STREAMS, n, cap, days, iso, utc, addMonths, monthEnd, months, live, dueDate, rate, deposit, invest, position, isGift, paidGold, goldWeight, zakatDates, zakat, ledger };
   if (typeof module !== 'undefined') module.exports = Calc; else root.Calc = Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
