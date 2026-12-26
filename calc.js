@@ -52,7 +52,7 @@
       let f = 0; if (put[k] > 0) { f = first ? fee - each * (part - 1) : each; first = false; }
       own[o] = { put: put[k], cost: cost * sh, profit: profit * sh, fee: f };
     });
-    const yearly = cost > 0 && len > 0 ? (i.Kind === 'fd' && !i.Received && !(n(i.Expected)) ? n(i.Rate) / 100 : profit / cost * 365 / len) : 0;
+    const yearly = cost > 0 && len > 0 ? (i.Kind === 'fd' && !i.Received && !(n(i.Expected)) ? n(i.Rate) / 100 : profit / cost * (i.Kind === 'tbill' ? 360 : 365) / len) : 0; // T-bill rates are quoted on a 360-day year
     return { cost, profit, fee, total, back: cost + profit, days: len, yearly, own };
   }
   const cap = (o) => o[0].toUpperCase() + o.slice(1);
