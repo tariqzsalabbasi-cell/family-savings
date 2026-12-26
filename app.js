@@ -43,6 +43,25 @@ async function save(what, row, msg) {
 }
 const trySave = (...a) => save(...a).catch((e) => { toast(e.message); return false; });
 
+/* ---------- remember this phone: skips the PIN for 30 days after it was last entered ---------- */
+const KEEP = 30 * 864e5;
+const keepOn = () => store.get('keep') !== false;
+const remember = () => { if (keepOn()) store.set('open', { who: me, pin, until: Date.now() + KEEP }); else store.del('open'); };
+const forget = () => store.del('open');
+function remembered() { const o = store.get('open'); if (keepOn() && o && o.who === me && o.until > Date.now()) return o; if (o) forget(); return null; }
+async function start() {
+  const o = remembered(); if (!o) return gatePin();
+  S = null; pin = o.pin; if (dlg.open) dlg.close();
+  app.innerHTML = `<div class="gate"><h1>Hello, ${NAME[me]}</h1><p class="soft" role="status">Opening your savings…</p></div>`;
+  try { await run(async () => { S = await api('load'); }); tab = 'home'; draw(); }
+  catch (e) {
+    if (e.code === 'KEY') { forget(); store.del('conn'); conn = null; return gateConnect(e.message); }
+    if (e.code) { forget(); return gatePin(); }
+    stuck(e.message, start);
+  }
+}
+function stuck(msg, again) { app.innerHTML = `<div class="gate"><h1>Can’t open your savings yet</h1><p class="soft">${esc(msg)}</p><button class="btn wide" id="again" style="margin-top:20px">Try again</button></div>`; $('#again').onclick = () => again(); }
+
 /* ---------- first use and PIN ---------- */
 function gateConnect(err) {
   app.innerHTML = `<div class="gate"><img class="logo" src="icons/icon-192.png" alt=""><h1>Connect to your savings sheet</h1><p class="soft">You only do this once on each phone.</p>
@@ -58,7 +77,7 @@ function gateConnect(err) {
 }
 function gateWho() {
   app.innerHTML = `<div class="gate"><img class="logo" src="icons/icon-192.png" alt=""><h1>Who is using this phone?</h1><div class="who"><button class="tareq" data-w="tareq">Tareq</button><button class="faten" data-w="faten">Faten</button></div></div>`;
-  $$('[data-w]').forEach((b) => { b.onclick = () => { me = b.dataset.w; store.set('me', me); gatePin(); }; });
+  $$('[data-w]').forEach((b) => { b.onclick = () => { me = b.dataset.w; store.set('me', me); forget(); gatePin(); }; });
 }
 async function gatePin() {
   S = null; pin = ''; if (dlg.open) dlg.close();
@@ -77,7 +96,7 @@ async function gatePin() {
     if (make && !first) { first = pin; return ask(); }
     if (make && first !== pin) { first = ''; return ask('The two PINs were different. Start again.'); }
     $('.msg').className = 'msg soft'; $('.msg').textContent = 'Opening…';
-    try { await run(async () => { S = await api(make ? 'createPin' : 'load'); }); tab = 'home'; draw(); }
+    try { await run(async () => { S = await api(make ? 'createPin' : 'load'); }); remember(); tab = 'home'; draw(); }
     catch (e) { if (e.code === 'NOPIN') { make = true; first = ''; } if (e.code === 'HASPIN') { make = false; first = ''; } if (e.code === 'KEY') { store.del('conn'); conn = null; return gateConnect(e.message); } if (make) first = ''; ask(e.code === 'NOPIN' ? '' : e.message); }
   };
   gatePin.key = () => {};
@@ -85,7 +104,7 @@ async function gatePin() {
   try { const h = await api('hello'); make = !h.hasPin[me]; gatePin.key = key; ask(); }
   catch (e) {
     if (e.code === 'KEY') { store.del('conn'); conn = null; return gateConnect(e.message); }
-    app.innerHTML = `<div class="gate"><h1>Can’t open your savings yet</h1><p class="soft">${esc(e.message)}</p><button class="btn wide" id="again" style="margin-top:20px">Try again</button></div>`; $('#again').onclick = () => gatePin();
+    stuck(e.message, gatePin);
   }
 }
 document.addEventListener('keydown', (e) => { if (!S && $('.pad')) { if (/^\d$/.test(e.key)) gatePin.key(e.key); if (e.key === 'Backspace') gatePin.key('del'); } });
@@ -166,7 +185,7 @@ function kid(T) {
 function set() {
   const o = me === 'tareq' ? 'faten' : 'tareq';
   return `<div class="top"><h1>Settings</h1></div><section style="margin-top:8px"><h2>Starting balances</h2><p class="small soft" style="margin-bottom:6px">What each person had at the start of ${mon(S.settings.start_month)}. Changing one moves every later balance.</p><div class="list">${C.OWNERS.map((x) => `<button class="${x}" data-start><span class="dot"></span><span class="g">${NAME[x]}</span><span class="num">${bd(S.settings['start_' + x])}</span></button>`).join('')}</div><button class="btn alt wide" style="margin-top:14px" data-start>Change starting balances</button></section>
-  <section><h2>${NAME[me]}</h2><div class="list"><button data-set="pin"><span class="g">Change my PIN</span></button><button data-set="lock"><span class="g">Lock the app</span></button></div></section>
+  <section><h2>${NAME[me]}</h2><div class="list"><button data-set="keep" role="switch" aria-checked="${keepOn()}"><div class="g">Remember this phone<span class="small soft">${keepOn() ? 'Asks for your PIN once every 30 days' : 'Asks for your PIN every time'}</span></div><span class="num" style="color:var(--act)">${keepOn() ? 'On' : 'Off'}</span></button><button data-set="pin"><span class="g">Change my PIN</span></button><button data-set="lock"><div class="g">Lock the app now<span class="small soft">Needs your PIN to open again</span></div></button></div></section>
   <section><h2>${NAME[o]}</h2><div class="list"><button data-set="code"><div class="g">Copy connection code<span class="small soft">To connect ${NAME[o]}’s phone. Send it privately and delete it afterwards.</span></div></button><button data-set="reset"><div class="g">Reset ${NAME[o]}’s PIN<span class="small soft">If it was forgotten. ${NAME[o]} creates a new one.</span></div></button></div></section>`;
 }
 
@@ -259,12 +278,13 @@ function personSheet(o) {
 }
 function pinSheet() {
   sheet(`<form><h2>Change my PIN</h2><label>New PIN, 4 digits<input name="a" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><label>Enter it again<input name="b" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label>${acts('Change PIN')}</form>`, (d) => {
-    $('form', d).onsubmit = (e) => { e.preventDefault(); const a = e.target.a.value, b = e.target.b.value, er = $('.err', d); if (!/^\d{4}$/.test(a)) { er.textContent = 'Use 4 digits.'; return; } if (a !== b) { er.textContent = 'The two PINs are different.'; return; } run(async () => { S = await api('changePin', { newPin: a }); pin = a; dlg.close(); toast('PIN changed'); }).catch((x) => { er.textContent = x.message; }); };
+    $('form', d).onsubmit = (e) => { e.preventDefault(); const a = e.target.a.value, b = e.target.b.value, er = $('.err', d); if (!/^\d{4}$/.test(a)) { er.textContent = 'Use 4 digits.'; return; } if (a !== b) { er.textContent = 'The two PINs are different.'; return; } run(async () => { S = await api('changePin', { newPin: a }); pin = a; remember(); dlg.close(); toast('PIN changed'); }).catch((x) => { er.textContent = x.message; }); };
   });
 }
 function settingsDo(k) {
   const o = me === 'tareq' ? 'faten' : 'tareq';
-  if (k === 'pin') pinSheet(); if (k === 'lock') gatePin();
+  if (k === 'pin') pinSheet(); if (k === 'lock') { forget(); gatePin(); }
+  if (k === 'keep') { store.set('keep', !keepOn()); remember(); draw(); toast(keepOn() ? 'This phone is remembered for 30 days' : 'The PIN is needed every time'); }
   if (k === 'code') { const c = 'FS1.' + btoa(JSON.stringify([conn.url, conn.key])); (navigator.clipboard ? navigator.clipboard.writeText(c) : Promise.reject()).then(() => toast('Connection code copied')).catch(() => sheet(`<h2>Connection code</h2><label>Copy all of it<input readonly value="${esc(c)}"></label><div class="acts"><button class="btn alt" data-close>Close</button></div>`)); }
   if (k === 'reset') sheet(`<h2>Reset ${NAME[o]}’s PIN?</h2><p class="soft">${NAME[o]} creates a new PIN next time the app is opened.</p><div class="acts"><button class="btn alt" data-close>Cancel</button><button class="btn" id="rs">Reset PIN</button></div>`, () => { $('#rs').onclick = () => run(async () => { S = await api('resetOther'); dlg.close(); toast('PIN reset'); }).catch((e) => toast(e.message)); });
 }
@@ -284,11 +304,11 @@ document.addEventListener('click', (e) => {
   else if (d.person) personSheet(d.person); else if ('start' in d) startForm(); else if (d.set) settingsDo(d.set);
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'fc') { fc = e.target.value; draw(); } });
-/* Lock after 5 minutes away; otherwise pick up the other person's changes. */
+/* On return: pick up the other person's changes. A phone that is not remembered locks after 5 minutes away. */
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hidAt = Date.now(); return; } if (!S) return;
-  if (Date.now() - hidAt > 5 * 60000) return gatePin();
+  if (Date.now() - hidAt > 5 * 60000 && !remembered()) return gatePin();
   if (!dlg.open && !busy) run(async () => { S = await api('load'); if (!dlg.open) draw(); }).catch(() => {});
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-if (!conn) gateConnect(); else if (!me) gateWho(); else gatePin();
+if (!conn) gateConnect(); else if (!me) gateWho(); else start();

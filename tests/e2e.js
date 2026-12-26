@@ -42,7 +42,7 @@ const URL_ = 'https://script.google.com/macros/s/TEST/exec', errs = [];
   // changed amount, from February and for one month
   await f.click('[data-rate=F]'); await f.fill('[name=a]', '450'); await f.selectOption('[name=m]', '2027-02'); await shot(f, '06-amount'); await f.click('dialog .btn:last-child'); await f.waitForSelector('text=from Feb 2027');
   // fixed deposit by Faten and Tareq
-  await p.reload(); await pin(p, '1234'); await p.waitForSelector('nav'); await go(p, 'inv'); await shot(p, '07-invest', true);
+  await p.reload(); await p.waitForSelector('nav'); await go(p, 'inv'); await shot(p, '07-invest', true);
   await p.click('[data-new=fd]'); await p.fill('[name=name_]', 'Beyon fixed deposit'); await p.fill('[name=s]', '2026-12-28'); await p.fill('[name=e]', '2027-06-28'); await p.fill('[name=tareq]', '1,000'); await p.fill('[name=faten]', '500'); await p.fill('[name=rate]', '5'); await shot(p, '08-fd-form'); await p.click('dialog .btn:last-child'); await p.waitForSelector('text=Fixed deposit saved');
   const fd = g.sheets.App_Investments.c.at(-1); a.equal(fd[1], 'fd'); a.equal(fd[8], 1000);
   await p.click('[data-new=tbill]'); await p.fill('[name=s]', '2026-12-28'); await p.fill('[name=e]', '2027-03-28'); await p.fill('[name=zeyad]', '9000'); await p.fill('[name=debit]', '8900'); await p.fill('[name=fee]', '10.143'); await p.waitForSelector('dialog .note'); await shot(p, '09-tbill-form'); await p.click('[data-close]');
@@ -53,11 +53,17 @@ const URL_ = 'https://script.google.com/macros/s/TEST/exec', errs = [];
   await go(p, 'dep'); await p.click('.list [data-move=withdrawal]'); await p.click('[data-del]'); await p.click('[data-del]'); await p.waitForSelector('text=Deleted');
   await go(p, 'zak'); await shot(p, '11-zakat', true); a(await p.locator('[data-gprice]').isDisabled()); await go(p, 'kid'); await shot(p, '12-zeyad', true);
   await p.click('.top [data-tab=set]'); await shot(p, '13-settings', true); await go(p, 'home'); await p.click('[data-person=zeyad]'); await shot(p, '14-person');
+  // remembered for 30 days, then asked again; Lock and Off ask straight away; a reset PIN stops working
+  await p.click('[data-close]'); await p.clock.setFixedTime(new Date('2027-01-26T10:00:00+03:00')); await p.reload(); await p.waitForSelector('nav');
+  await p.clock.setFixedTime(new Date('2027-01-28T10:00:00+03:00')); await p.reload(); await p.waitForSelector('text=Enter your PIN'); await pin(p, '1234'); await p.waitForSelector('nav');
+  await p.click('.top [data-tab=set]'); await p.click('[data-set=lock]'); await p.waitForSelector('text=Enter your PIN'); await p.reload(); await p.waitForSelector('text=Enter your PIN'); await pin(p, '1234'); await p.waitForSelector('nav');
+  await p.click('.top [data-tab=set]'); await p.click('[data-set=keep]'); await p.waitForSelector('text=every time'); await p.reload(); await p.waitForSelector('text=Enter your PIN'); await pin(p, '1234'); await p.waitForSelector('nav');
+  await p.click('.top [data-tab=set]'); await p.click('[data-set=reset]'); await p.click('#rs'); await p.waitForSelector('text=PIN reset'); await f.reload(); await f.waitForSelector('text=Create your PIN'); await pin(f, '5678'); await f.waitForSelector('text=Enter it once more'); await pin(f, '5678'); await f.waitForSelector('nav');
   // maturity day, then zakat day
   const q = await phone({ at: '2027-01-20T09:00:00+03:00' }); await login(q, 'tareq'); const b2 = await total(q); await go(q, 'inv'); await q.click('[data-receive]'); await shot(q, '15-receive'); await q.click('dialog .btn:last-child'); await q.waitForSelector('text=back in cash'); await go(q, 'home'); console.log('T-bill received', b2, await total(q)); 
   const z = await phone({ at: '2027-06-06T09:00:00+03:00' }); await login(z, 'tareq'); await go(z, 'zak'); await z.click('[data-gprice]'); await z.fill('[name=p]', '50'); await z.click('dialog .btn:last-child'); await z.waitForSelector('text=Fixed for 2027'); await shot(z, '16-zakat-day', true);
   // wrong PINs lock the person out, and the key alone gives nothing
-  for (let i = 0; i < 5; i++) r = g.post({ key: g.key, person: 'faten', pin: '0000', action: 'load' }); r = g.post({ key: g.key, person: 'faten', pin: '1234', action: 'load' }); a.equal(r.code, 'WAIT');
+  for (let i = 0; i < 5; i++) r = g.post({ key: g.key, person: 'faten', pin: '0000', action: 'load' }); r = g.post({ key: g.key, person: 'faten', pin: '5678', action: 'load' }); a.equal(r.code, 'WAIT');
   a.equal(g.post({ key: 'x', person: 'tareq', pin: '1234', action: 'load' }).code, 'KEY'); a.equal(g.post({ key: g.key, person: 'tareq', pin: '9', action: 'createPin' }).code, 'HASPIN');
   a.equal(await z.evaluate(() => JSON.stringify(localStorage).includes('start_tareq')), false);
   a.deepEqual(errs, []); console.log('ALL PASSED'); await br.close(); srv.close();
