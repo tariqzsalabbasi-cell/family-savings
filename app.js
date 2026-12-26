@@ -68,7 +68,7 @@ async function gatePin() {
       <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<button data-k="${k}">${k}</button>`).join('')}<button class="bare" data-k="who">Not ${NAME[me]}?</button><button data-k="0">0</button><button class="bare" data-k="del" aria-label="Delete">${I.del}</button></div></div>`;
     $$('[data-k]').forEach((b) => { b.onclick = () => key(b.dataset.k); });
   };
-  const ask = (bad) => { pin = ''; if (make) paint(first ? 'Enter it once more' : 'Create your PIN', first ? 'So we know it’s right.' : `Four digits, just for you, ${NAME[me]}.`, bad); else paint(`Hello, ${NAME[me]}`, 'Enter your PIN.', bad); };
+  const ask = (bad) => { pin = ''; if (make) paint(first ? 'Enter it once more' : 'Create your PIN', first ? 'So we know it’s right.' : `Choose any four digits, ${NAME[me]}. You’ll use them to open the app.`, bad); else paint(`Hello, ${NAME[me]}`, 'Enter your PIN.', bad); };
   const key = async (k) => {
     if (busy) return; if (k === 'who') return gateWho();
     if (k === 'del') pin = pin.slice(0, -1); else if (pin.length < 4) pin += k;
@@ -80,8 +80,13 @@ async function gatePin() {
     try { await run(async () => { S = await api(make ? 'createPin' : 'load'); }); tab = 'home'; draw(); }
     catch (e) { if (e.code === 'NOPIN') { make = true; first = ''; } if (e.code === 'HASPIN') { make = false; first = ''; } if (e.code === 'KEY') { store.del('conn'); conn = null; return gateConnect(e.message); } if (make) first = ''; ask(e.code === 'NOPIN' ? '' : e.message); }
   };
-  gatePin.key = key; ask();
-  try { const h = await run(() => api('hello')); if (h && !h.hasPin[me] && !pin) { make = true; ask(); } } catch (e) { const m = $('.msg'); if (m) { m.className = 'msg bad'; m.textContent = e.message; } }
+  gatePin.key = () => {};
+  app.innerHTML = `<div class="gate"><h1>Hello, ${NAME[me]}</h1><p class="soft" role="status">Checking your account…</p></div>`;
+  try { const h = await api('hello'); make = !h.hasPin[me]; gatePin.key = key; ask(); }
+  catch (e) {
+    if (e.code === 'KEY') { store.del('conn'); conn = null; return gateConnect(e.message); }
+    app.innerHTML = `<div class="gate"><h1>Can’t open your savings yet</h1><p class="soft">${esc(e.message)}</p><button class="btn wide" id="again" style="margin-top:20px">Try again</button></div>`; $('#again').onclick = () => gatePin();
+  }
 }
 document.addEventListener('keydown', (e) => { if (!S && $('.pad')) { if (/^\d$/.test(e.key)) gatePin.key(e.key); if (e.key === 'Backspace') gatePin.key('del'); } });
 
