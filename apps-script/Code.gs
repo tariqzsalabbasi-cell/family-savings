@@ -8,6 +8,7 @@
  *  - Only the App_ tabs are written to. The other tabs are never changed.
  *  - Rows are never removed; a deleted item is only marked as deleted.
  *  - Each person can only confirm their own monthly deposits.
+ *  - Spendly has its own key. It can only report account balances and money that arrived, and never reads anything.
  */
 var PEOPLE = ['tareq', 'faten'];
 var PAYER = { T: 'tareq', TZ: 'tareq', F: 'faten', FZ: 'faten' };
@@ -20,8 +21,12 @@ var TABS = {
   gold: { tab: 'App_Gold', key: 'ID', num: ['Cost', 'Weight'], bool: ['Deleted'], date: ['Date'], text: ['ID'] },
   zakatGold: { tab: 'App_ZakatGold', key: 'Year', num: ['Price'], text: ['Year'] },
   debts: { tab: 'App_Debts', key: 'ID', num: ['Amount'], bool: ['Settled', 'Deleted'], date: ['Date'], text: ['ID', 'From', 'To', 'Note', 'Investment'] },
+  bank: { tab: 'App_Bank', num: ['Balance'], text: ['ID', 'Owner', 'Name', 'AsOf'] },
+  bankIn: { tab: 'App_BankIn', key: 'ID', num: ['Amount'], date: ['Date'], text: ['ID', 'Bank', 'Owner', 'Source', 'Result'] },
   history: { tab: 'App_History', num: ['In', 'Out'], text: ['Owner', 'Kind', 'Label'] }
 };
+/* Which accounts each person's Spendly may report, and whose savings they hold. */
+var BANKS = { tareq: { kanz: 'tareq', zeyad: 'zeyad' }, faten: { savings: 'faten' } };
 var SETTINGS = { start_tareq: 'num', start_faten: 'num', start_zeyad: 'num' };
 
 /* ---------- run this once from the editor ---------- */
@@ -42,6 +47,12 @@ function doPost(e) {
   var lock;
   try {
     var q = JSON.parse(e.postData.contents), p = PropertiesService.getScriptProperties(), key = p.getProperty('KEY');
+    if (q.action === 'bank') {
+      var who = PEOPLE.filter(function (w) { var k = p.getProperty('LINK_' + w); return k && k === String(q.link); })[0];
+      if (!who) return json_({ ok: false, code: 'LINK', error: 'Link Spendly again from the Savings app.' });
+      lock = LockService.getScriptLock(); lock.waitLock(20000);
+      return json_(bank_(who, q));
+    }
     if (!key || String(q.key) !== key) return json_({ ok: false, code: 'KEY', error: 'The app key is not right.' });
     lock = LockService.getScriptLock(); lock.waitLock(20000);
     if (q.action === 'hello') return json_({ ok: true, hasPin: { tareq: !!p.getProperty('PIN_tareq'), faten: !!p.getProperty('PIN_faten') } });
@@ -55,8 +66,13 @@ function doPost(e) {
     if (q.action === 'changePin') savePin_(p, q.person, q.newPin);
     else if (q.action === 'resetOther') { var other = q.person === 'tareq' ? 'faten' : 'tareq'; p.deleteProperty('PIN_' + other); p.deleteProperty('BAD_' + other); }
     else if (q.action === 'save') { save_(q.person, q.what, q.row || {}); SpreadsheetApp.flush(); }
-    else if (q.action !== 'load' && q.action !== 'createPin') throw new Error('Unknown request');
-    var s = load_(); s.ok = true; return json_(s);
+    else if (q.action !== 'load' && q.action !== 'createPin' && q.action !== 'linkCode') throw new Error('Unknown request');
+    var s = load_(); s.ok = true;
+    if (q.action === 'linkCode') {
+      s.linkKey = p.getProperty('LINK_' + q.person);
+      if (!s.linkKey) { s.linkKey = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40); p.setProperty('LINK_' + q.person, s.linkKey); }
+    }
+    return json_(s);
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
   } finally { if (lock) lock.releaseLock(); }
@@ -112,6 +128,52 @@ function load_() {
   return out;
 }
 
+/* ---------- what Spendly reports ---------- */
+function rate_(rates, stream, m) {
+  var mine = rates.filter(function (r) { return r.Stream === stream; });
+  var once = mine.filter(function (r) { return r.Once && r.Month === m; })[0]; if (once) return Number(once.Amount) || 0;
+  var on = mine.filter(function (r) { return !r.Once && r.Month <= m; }).sort(function (a, b) { return a.Month < b.Month ? 1 : -1; })[0];
+  return on ? Number(on.Amount) || 0 : 0;
+}
+function bank_(who, q) {
+  var s = load_(), mine = BANKS[who], added = 0, confirmed = 0;
+  (q.accounts || []).slice(0, 5).forEach(function (a) {
+    if (!mine[a.id] || !isFinite(Number(a.balance)) || !/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(a.asOf)) return;
+    var old = s.bank.filter(function (b) { return b.ID === a.id; })[0]; if (old && old.AsOf > a.asOf) return;
+    put_({ tab: TABS.bank.tab, key: 'ID', num: TABS.bank.num, text: TABS.bank.text }, { ID: a.id, Owner: mine[a.id], Name: safe_(a.name), Balance: Number(a.balance), AsOf: a.asOf }, who);
+  });
+  var from = String(s.settings.bank_from || '9999-99-99');
+  (q.credits || []).slice(0, 200).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (c) {
+    var amount = Number(c.amount);
+    if (!mine[c.bank] || !/^[\w-]{6,80}$/.test(c.id) || !(amount > 0) || !/^\d{4}-\d\d-\d\d$/.test(c.date) || c.date < from) return;
+    if (s.bankIn.some(function (b) { return b.ID === c.id; })) return;
+    var src = !c.from ? 'own' : String(c.from) === String(s.settings.bank_faten) ? 'faten' : 'other';
+    var stream = c.bank === 'kanz' ? 'T' : c.bank === 'savings' ? 'F' : src === 'faten' ? 'FZ' : src === 'own' ? 'TZ' : null;
+    var row = { ID: c.id, Bank: c.bank, Owner: mine[c.bank], Amount: amount, Date: c.date, Source: src, Result: stream ? match_(s, stream, amount, c.date) : '' };
+    if (row.Result) confirmed++; else row.Result = 'check';
+    put_(TABS.bankIn, row, who); s.bankIn.push(row); added++;
+  });
+  return { ok: true, added: added, confirmed: confirmed };
+}
+/* The month a deposit belongs to: up to the 10th it can still be last month's. Each month takes one deposit. */
+function match_(s, stream, amount, date) {
+  var m = date.slice(0, 7), prev = Number(m.slice(5)) === 1 ? (Number(m.slice(0, 4)) - 1) + '-12' : m.slice(0, 5) + ('0' + (Number(m.slice(5)) - 1)).slice(-2);
+  var list = Number(date.slice(8)) <= 10 ? [prev, m] : [m];
+  for (var i = 0; i < list.length; i++) {
+    var id = list[i] + '|' + stream, tag = 'counted ' + id;
+    if (list[i] < s.settings.start_month || Math.abs(rate_(s.rates, stream, list[i]) - amount) > 0.0005) continue;
+    if (s.bankIn.some(function (b) { return b.Result === tag; })) continue;
+    var d = s.deposits.filter(function (x) { return x.ID === id; })[0];
+    if (d && d.Status === 'skipped') continue;
+    if (!d || !d.Status) {
+      var row = { ID: id, Month: list[i], Stream: stream, Status: 'received', Amount: amount, Date: date };
+      put_(TABS.deposits, row, 'bank'); if (d) d.Status = 'received'; else s.deposits.push(row);
+    }
+    return tag;
+  }
+  return '';
+}
+
 /* ---------- writing ---------- */
 function safe_(v) { v = String(v === null || v === undefined ? '' : v).slice(0, 120); return /^[=+\-@']/.test(v) ? ' ' + v : v; }
 function check_(what, d, row) {
@@ -140,6 +202,10 @@ function save_(person, what, row) {
   if (what === 'moves' && (['tareq', 'faten', 'zeyad'].indexOf(o.Owner) < 0 || ['extra', 'withdrawal'].indexOf(o.Type) < 0)) throw new Error('Choose a person');
   if (what === 'debts' && (['tareq', 'faten', 'zeyad'].indexOf(o.From) < 0 || ['tareq', 'faten', 'zeyad'].indexOf(o.To) < 0 || o.From === o.To)) throw new Error('Choose two different people');
   if (what === 'investments' && ['tbill', 'fd'].indexOf(o.Kind) < 0) throw new Error('Choose T-bill or fixed deposit');
+  if (what === 'bankIn' && (['ignored', 'added'].indexOf(o.Result) < 0 && !/^counted /.test(o.Result))) throw new Error('Unknown result');
+  put_(d, o, person);
+}
+function put_(d, o, person) {
   o.UpdatedBy = person; o.UpdatedAt = new Date().toISOString();
   var g = grid_(d.tab), k = g.head.indexOf(d.key), at = -1;
   g.rows.forEach(function (r, i) { if (String(r[k]) === String(o[d.key])) at = i; });

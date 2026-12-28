@@ -125,13 +125,24 @@ function depRow(m, st, T) {
   const right = d.status === 'received' ? (mine ? `<button class="tick" data-do="undo" ${act} aria-label="Deposited. Tap to change">${I.ok}Done</button>` : `<span class="tick">${I.ok}Done</span>`)
     : d.status === 'skipped' ? (mine ? `<button class="link" data-do="undo" ${act}>Skipped</button>` : '<span class="soft">Skipped</span>')
       : mine ? `<button class="btn slim" data-do="confirm" ${act}>Confirm</button>` : '<span class="soft small">Waiting</span>';
-  return `<div class="${st.owner}"><span class="dot"></span><div class="g">${NAME[st.payer]} to ${toWhom(st)}<span class="small soft">${bd(d.amount)}</span></div>${right}</div>`;
+  const auto = (S.deposits.find((x) => x.Month === m && x.Stream === st.id) || {}).UpdatedBy === 'bank' && d.status === 'received';
+  return `<div class="${st.owner}"><span class="dot"></span><div class="g">${NAME[st.payer]} to ${toWhom(st)}<span class="small soft">${bd(d.amount)}${auto ? ', seen in the bank' : ''}</span></div>${right}</div>`;
 }
 const debtRow = (d) => `<button class="${d.From}" data-debt="${esc(d.ID)}"><span class="dot"></span><div class="g">${NAME[d.To]} paid for ${NAME[d.From]}<span class="small soft">${esc(d.Note || day(d.Date))}</span></div><span class="num">${bd(d.Amount)}</span></button>`;
 function payoutBox(i) {
   const p = C.payout(S, i); if (!p) return '';
   return `<div class="pay"><b>When it pays out</b>${p.rows.map((r) => `<div><span>${NAME[r.o]}’s share${r.off ? `<span class="small soft">${bd(Math.max(0, r.send))} if you take off the difference</span>` : ''}</span><b class="num">${bd(r.share)}</b></div>`).join('')}</div>`;
 }
+const stamp = (t) => (t.slice(0, 10) === today() ? 'today' : day(t).replace(/ \d{4}$/, '')) + ' ' + t.slice(11);
+const CLOSE = 0.1; // small rounding is not worth a warning
+const diffText = (r) => (Math.abs(r.diff) <= CLOSE ? '<span class="small good">Matches the app</span>' : `<span class="small soft">${bd(Math.abs(r.diff))} ${r.diff > 0 ? 'more' : 'less'} than the app</span>`);
+function bankBox(T) {
+  const R = C.bankCheck(S, T); if (!R.length) return '';
+  return `<section><h2>In the bank</h2><div class="list">${R.map((r) => `<button class="${r.o}" data-person="${r.o}"><span class="dot"></span><div class="g">${esc(r.list.map((b) => b.Name).join(' and '))}<span class="small soft">${stamp(r.list.map((b) => b.AsOf).sort()[0])}</span></div><div class="num">${bd(r.bank)}${diffText(r)}</div></button>`).join('')}</div></section>`;
+}
+const arrived = () => (S.bankIn || []).filter((b) => b.Result === 'check');
+const arrivedBox = () => (arrived().length ? `<section class="panel"><h2 class="h">Money arrived</h2><div class="list">${arrived().map((b) => `<div class="${b.Owner}"><span class="dot"></span><div class="g">${bd(b.Amount)}<span class="small soft">${esc(bankName(b))}, ${day(b.Date)}</span></div><button class="btn slim" data-arrived="${esc(b.ID)}">What is it?</button></div>`).join('')}</div></section>` : '');
+const bankName = (b) => ((S.bank || []).find((x) => x.ID === b.Bank) || { Name: NAME[b.Owner] }).Name;
 function home(T) {
   const p = C.position(S, T, T), max = Math.max(...C.OWNERS.map((o) => p[o].total), 1), H = 144, m = T.slice(0, 7);
   const wait = pending(T), mine = wait.filter((x) => x.st.payer === me), other = wait.filter((x) => x.st.payer !== me);
@@ -141,6 +152,7 @@ function home(T) {
   <div class="stacks">${C.OWNERS.map((o) => { const q = p[o]; return `<button class="stack ${o}" data-person="${o}"><div class="box"><div class="cash" style="height:${Math.max(0, q.cash) / max * H}px"></div><div class="held" style="height:${q.invested / max * H}px"></div></div><b>${NAME[o]}</b><span class="num">${bd(q.total)}</span></button>`; }).join('')}</div>
   <div class="key"><span><i></i>Invested</span><span><i class="c"></i>Cash</span></div>
   ${wait.length ? `<section class="panel"><h2 class="h">${mine.length ? 'Your deposits' : 'Deposits'}</h2><div class="list">${mine.map((x) => `<div class="${x.st.owner}"><span class="dot"></span><div class="g">${mon(x.m)}, ${x.st.owner === me ? 'your savings' : 'Zeyad'}<span class="small soft">${bd(x.d.amount)}, due ${day(x.d.date)}</span></div><button class="btn slim" data-do="confirm" data-m="${x.m}" data-s="${x.st.id}">Confirm</button></div>`).join('')}${other.length ? `<div><span class="g soft">Waiting for ${NAME[other[0].st.payer]} to confirm ${other.length === 1 ? '1 deposit' : other.length + ' deposits'}</span></div>` : ''}</div></section>` : ''}
+  ${arrivedBox()}${bankBox(T)}
   ${C.debts(S).length ? `<section><h2>Differences</h2><div class="list">${C.debts(S).map(debtRow).join('')}</div></section>` : ''}
   <section><h2>Coming up</h2><div class="list">${nx ? `<button data-tab="inv"><div class="g">${esc(nx.Name)}<span class="small soft">${nx.Maturity <= T ? 'Matured' : 'Matures'} ${day(nx.Maturity)}</span></div><span class="num">${bd(C.invest(nx).back)}</span></button>` : ''}<button data-tab="zak"><div class="g">Zakat<span class="small soft">${day(z.date)}</span></div><span class="num">${bd(z.total)}</span></button></div></section>
   <section><div class="h"><h2>Looking ahead</h2></div><select id="fc" aria-label="Month">${C.months(C.addMonths(m, 1), C.addMonths(m, 36)).map((x) => `<option value="${x}" ${x === fc ? 'selected' : ''}>End of ${mon(x)}</option>`).join('')}</select>
@@ -195,7 +207,7 @@ function kid(T) {
 function set() {
   const o = me === 'tareq' ? 'faten' : 'tareq';
   return `<div class="top"><h1>Settings</h1></div><section style="margin-top:8px"><h2>Starting balances</h2><p class="small soft" style="margin-bottom:6px">What each person had at the start of ${mon(S.settings.start_month)}. Changing one moves every later balance.</p><div class="list">${C.OWNERS.map((x) => `<button class="${x}" data-start><span class="dot"></span><span class="g">${NAME[x]}</span><span class="num">${bd(S.settings['start_' + x])}</span></button>`).join('')}</div><button class="btn alt wide" style="margin-top:14px" data-start>Change starting balances</button></section>
-  <section><h2>${NAME[me]}</h2><div class="list"><button data-set="keep" role="switch" aria-checked="${keepOn()}"><div class="g">Remember this phone<span class="small soft">${keepOn() ? 'Asks for your PIN once every 30 days' : 'Asks for your PIN every time'}</span></div><span class="num" style="color:var(--act)">${keepOn() ? 'On' : 'Off'}</span></button><button data-set="pin"><span class="g">Change my PIN</span></button><button data-set="lock"><div class="g">Lock the app now<span class="small soft">Needs your PIN to open again</span></div></button></div></section>
+  <section><h2>${NAME[me]}</h2><div class="list"><button data-set="keep" role="switch" aria-checked="${keepOn()}"><div class="g">Remember this phone<span class="small soft">${keepOn() ? 'Asks for your PIN once every 30 days' : 'Asks for your PIN every time'}</span></div><span class="num" style="color:var(--act)">${keepOn() ? 'On' : 'Off'}</span></button><button data-set="pin"><span class="g">Change my PIN</span></button><button data-set="spendly"><div class="g">Copy Spendly link code<span class="small soft">Paste it in your Spendly app. Spendly can then report your savings balances here.</span></div></button><button data-set="lock"><div class="g">Lock the app now<span class="small soft">Needs your PIN to open again</span></div></button></div></section>
   <section><h2>${NAME[o]}</h2><div class="list"><button data-set="code"><div class="g">Copy connection code<span class="small soft">To connect ${NAME[o]}’s phone. Send it privately and delete it afterwards.</span></div></button><button data-set="reset"><div class="g">Reset ${NAME[o]}’s PIN<span class="small soft">If it was forgotten. ${NAME[o]} creates a new one.</span></div></button></div></section>`;
 }
 
@@ -299,11 +311,24 @@ function undoSheet(m, id) {
   const st = C.STREAMS.find((x) => x.id === id), d = C.deposit(S, m, id);
   sheet(`<h2>${mon(m)}, ${toWhom(st)}</h2><p class="soft">${d.status === 'skipped' ? 'Skipped.' : `${bd(d.amount)} counted on ${day(d.date)}.`}</p><div class="acts"><button class="btn alt" data-close>Keep</button><button class="btn" id="un">Undo</button></div>`, () => { $('#un').onclick = () => trySave('deposits', { Month: m, Stream: id, Status: '', Amount: '', Date: '' }, 'Undone'); });
 }
+function arrivedSheet(id) {
+  const b = S.bankIn.find((x) => x.ID === id), T = today(), mine = pending(T).filter((x) => x.st.payer === me && x.st.owner === b.Owner), inv = C.live(S.investments).find((i) => !i.Received && Math.abs(C.invest(i).back - b.Amount) < 0.01);
+  const done = (r) => ({ ID: b.ID, Result: r });
+  sheet(`<h2>${bd(b.Amount)} arrived</h2><p class="soft">${esc(bankName(b))}, ${day(b.Date)}</p>${inv ? `<p class="note">This is the payout amount of ${esc(inv.Name)}. If so, mark it as received under Invested, then choose “Already counted”.</p>` : ''}
+    <div class="list" style="margin-top:12px">${mine.map((x, k) => `<button data-as="${k}"><span class="g">The ${mon(x.m)} deposit${Math.abs(x.d.amount - b.Amount) > 0.0005 ? `<span class="small soft">Expected ${bd(x.d.amount)}</span>` : ''}</span></button>`).join('')}<button data-as="extra"><span class="g">${b.Owner === 'zeyad' ? 'A gift for Zeyad' : 'Extra money, such as interest or a bonus'}</span></button><button data-as="no"><span class="g">Already counted, or not savings</span></button></div><p class="err" role="alert"></p><div class="acts"><button class="btn alt" data-close>Decide later</button></div>`, (d) => {
+    $$('[data-as]', d).forEach((q) => { q.onclick = () => run(async () => {
+      const k = q.dataset.as; let r = 'ignored';
+      if (k === 'extra') { S = await api('save', { what: 'moves', row: { ID: 'mv-' + b.ID.slice(0, 40), Owner: b.Owner, Type: 'extra', Amount: b.Amount, Date: b.Date, Note: b.Owner === 'zeyad' ? 'Gift' : 'Extra deposit' } }); r = 'added'; }
+      else if (k !== 'no') { const x = mine[+k]; S = await api('save', { what: 'deposits', row: { Month: x.m, Stream: x.st.id, Status: 'received', Amount: b.Amount, Date: b.Date } }); r = `counted ${x.m}|${x.st.id}`; }
+      S = await api('save', { what: 'bankIn', row: done(r) }); d.close(); draw(); toast('Saved');
+    }).catch((e) => { $('.err', d).textContent = e.message; }); });
+  });
+}
 function monthSheet(m) { sheet(`<h2>${mon(m)}</h2><div class="list">${C.STREAMS.map((st) => depRow(m, st)).join('')}</div>${skipBtn(m)}<div class="acts"><button class="btn alt" data-close>Close</button></div>`); }
 const skipBtn = (m) => C.STREAMS.filter((st) => st.payer === me && C.deposit(S, m, st.id).status === 'waiting' && C.rate(S, st.id, m) > 0).map((st) => `<button class="link" style="padding-left:0;display:block" data-do="skip" data-m="${m}" data-s="${st.id}">Not paid this month: ${toWhom(st)}</button>`).join('');
 function personSheet(o) {
   const T = today(), p = C.position(S, T, T)[o];
-  sheet(`<h2>${NAME[o]}</h2><div class="list"><div><span class="g">Cash</span><span class="num">${bd(p.cash)}</span></div><div><span class="g">Invested</span><span class="num">${bd(p.invested)}</span></div><div><b class="g">Total</b><b class="num">${bd(p.total)}</b></div></div>${C.owed(S, o) ? `<section><h2 class="h">In the bank</h2><div class="list">${C.debts(S).filter((d) => d.From === o || d.To === o).map((d) => `<div><span class="g">${d.To === o ? `Paid for ${NAME[d.From]}` : `Paid by ${NAME[d.To]}`}</span><span class="num">${bd(d.Amount)}</span></div>`).join('')}<div><div class="g"><b>Should be in the account now</b><span class="small soft">Cash ${C.owed(S, o) > 0 ? 'less' : 'plus'} the differences</span></div><b class="num">${bd(p.cash - C.owed(S, o))}</b></div></div></section>` : ''}<section><h2 class="h">Every change</h2><div class="list">${C.ledger(S, o, T).map((l) => `<div><div class="g">${esc(l.label)}<span class="small soft">${day(l.date)}</span></div><span class="num ${l.amount > 0 ? 'good' : ''}">${l.label === 'Starting balance' ? bd(l.amount) : plus(l.amount)}</span></div>`).join('')}</div></section><div class="acts"><button class="btn alt" data-close>Close</button></div>`);
+  sheet(`<h2>${NAME[o]}</h2><div class="list"><div><span class="g">Cash</span><span class="num">${bd(p.cash)}</span></div><div><span class="g">Invested</span><span class="num">${bd(p.invested)}</span></div><div><b class="g">Total</b><b class="num">${bd(p.total)}</b></div></div>${C.owed(S, o) ? `<section><h2 class="h">In the bank</h2><div class="list">${C.debts(S).filter((d) => d.From === o || d.To === o).map((d) => `<div><span class="g">${d.To === o ? `Paid for ${NAME[d.From]}` : `Paid by ${NAME[d.To]}`}</span><span class="num">${bd(d.Amount)}</span></div>`).join('')}<div><div class="g"><b>Should be in the account now</b><span class="small soft">Cash ${C.owed(S, o) > 0 ? 'less' : 'plus'} the differences</span></div><b class="num">${bd(p.cash - C.owed(S, o))}</b></div></div></section>` : ''}${C.bankCheck(S, T).filter((r) => r.o === o).map((r) => `<section><h2 class="h">Bank balance</h2><div class="list">${r.list.map((b) => `<div><div class="g">${esc(b.Name)}<span class="small soft">${stamp(b.AsOf)}</span></div><b class="num">${bd(b.Balance)}</b></div>`).join('')}</div>${diffText(r)}</section>`).join('')}<section><h2 class="h">Every change</h2><div class="list">${C.ledger(S, o, T).map((l) => `<div><div class="g">${esc(l.label)}<span class="small soft">${day(l.date)}</span></div><span class="num ${l.amount > 0 ? 'good' : ''}">${l.label === 'Starting balance' ? bd(l.amount) : plus(l.amount)}</span></div>`).join('')}</div></section><div class="acts"><button class="btn alt" data-close>Close</button></div>`);
 }
 function pinSheet() {
   sheet(`<form><h2>Change my PIN</h2><label>New PIN, 4 digits<input name="a" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><label>Enter it again<input name="b" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label>${acts('Change PIN')}</form>`, (d) => {
@@ -315,6 +340,7 @@ function settingsDo(k) {
   if (k === 'pin') pinSheet(); if (k === 'lock') { forget(); gatePin(); }
   if (k === 'keep') { store.set('keep', !keepOn()); remember(); draw(); toast(keepOn() ? 'This phone is remembered for 30 days' : 'The PIN is needed every time'); }
   if (k === 'code') { const c = 'FS1.' + btoa(JSON.stringify([conn.url, conn.key])); (navigator.clipboard ? navigator.clipboard.writeText(c) : Promise.reject()).then(() => toast('Connection code copied')).catch(() => sheet(`<h2>Connection code</h2><label>Copy all of it<input readonly value="${esc(c)}"></label><div class="acts"><button class="btn alt" data-close>Close</button></div>`)); }
+  if (k === 'spendly') run(async () => { S = await api('linkCode'); const c = 'SL1.' + btoa(JSON.stringify([conn.url, S.linkKey])); delete S.linkKey; try { await navigator.clipboard.writeText(c); toast('Spendly link code copied'); } catch (e) { sheet(`<h2>Spendly link code</h2><label>Copy all of it<input readonly value="${esc(c)}"></label><div class="acts"><button class="btn alt" data-close>Close</button></div>`); } }).catch((e) => toast(e.message));
   if (k === 'reset') sheet(`<h2>Reset ${NAME[o]}’s PIN?</h2><p class="soft">${NAME[o]} creates a new PIN next time the app is opened.</p><div class="acts"><button class="btn alt" data-close>Cancel</button><button class="btn" id="rs">Reset PIN</button></div>`, () => { $('#rs').onclick = () => run(async () => { S = await api('resetOther'); dlg.close(); toast('PIN reset'); }).catch((e) => toast(e.message)); });
 }
 
@@ -329,7 +355,7 @@ document.addEventListener('click', (e) => {
   }
   else if (d.rate) rateForm(d.rate); else if (d.move) moveForm(d.move, d.id); else if (d.month) monthSheet(d.month);
   else if (d.new) invForm(d.new); else if (d.inv) { const x = S.investments.find((q) => q.ID === d.inv); invForm(x.Kind, x.ID); } else if (d.receive) receiveForm(d.receive);
-  else if (d.zy) { zy = d.zy; draw(); } else if (d.gprice) gpriceForm(d.gprice); else if ('gold' in d) goldForm(d.gold || undefined); else if ('gift' in d) giftForm(d.gift || undefined); else if ('debt' in d) debtForm(d.debt || undefined);
+  else if (d.zy) { zy = d.zy; draw(); } else if (d.gprice) gpriceForm(d.gprice); else if ('gold' in d) goldForm(d.gold || undefined); else if ('gift' in d) giftForm(d.gift || undefined); else if (d.arrived) arrivedSheet(d.arrived); else if ('debt' in d) debtForm(d.debt || undefined);
   else if (d.person) personSheet(d.person); else if ('start' in d) startForm(); else if (d.set) settingsDo(d.set);
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'fc') { fc = e.target.value; draw(); } });

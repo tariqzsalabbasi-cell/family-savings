@@ -126,6 +126,16 @@
     return { to, back: v.back, rows: OWNERS.filter((o) => o !== to && v.own[o].put).map((o) => { const share = v.own[o].cost + v.own[o].profit, off = list.filter((d) => d.From === o).reduce((a, d) => a + n(d.Amount), 0); return { o, share, off, send: share - off }; }) };
   }
 
+  /* Bank balance reported by Spendly, next to what the app expects in that person's account. */
+  function bankCheck(s, today) {
+    const p = position(s, today, today);
+    return OWNERS.map((o) => {
+      const list = (s.bank || []).filter((b) => b.Owner === o); if (!list.length) return null;
+      const bank = list.reduce((a, b) => a + n(b.Balance), 0), expect = p[o].cash - owed(s, o);
+      return { o, list, bank, expect, diff: Math.round((bank - expect) * 1000) / 1000 };
+    }).filter(Boolean);
+  }
+
   /* One person's money, line by line, newest first. */
   function ledger(s, o, today) {
     const L = [];
@@ -142,6 +152,6 @@
     return L;
   }
 
-  const Calc = { OWNERS, STREAMS, n, cap, days, iso, utc, addMonths, monthEnd, months, live, dueDate, rate, deposit, invest, position, isGift, paidGold, goldWeight, zakatDates, zakat, ledger, debts, owed, payout };
+  const Calc = { OWNERS, STREAMS, n, cap, days, iso, utc, addMonths, monthEnd, months, live, dueDate, rate, deposit, invest, position, isGift, paidGold, goldWeight, zakatDates, zakat, ledger, debts, owed, payout, bankCheck };
   if (typeof module !== 'undefined') module.exports = Calc; else root.Calc = Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
