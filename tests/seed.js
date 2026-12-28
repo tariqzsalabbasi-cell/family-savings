@@ -8,5 +8,6 @@ module.exports = {
   App_Moves: [['ID', 'Date', 'Owner', 'Type', 'Amount', 'Note', 'Deleted', ...U]],
   App_Gold: [['ID', 'Date', 'Cost', 'Weight', 'Deleted', ...U], ['gold-1', '2026-01-09', 400, 10, false, ...S]],
   App_ZakatGold: [['Year', 'Price', ...U]],
+  App_Debts: [['ID', 'From', 'To', 'Amount', 'Note', 'Investment', 'Date', 'Settled', 'Deleted', ...U], ['debt-1', 'faten', 'tareq', 203, 'T-bill share and fee', 'inv-1', '2026-10-20', false, false, ...S], ['debt-2', 'zeyad', 'tareq', 3, 'T-bill fee', 'inv-1', '2026-10-20', false, false, ...S]],
   App_History: [['Owner', 'Kind', 'Label', 'In', 'Out'], ['zeyad', 'gift', 'Gifts', 1500, ''], ['zeyad', 'deposit', 'Earlier deposits', 900, '']]
 };

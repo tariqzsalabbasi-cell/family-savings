@@ -19,6 +19,7 @@ var TABS = {
   moves: { tab: 'App_Moves', key: 'ID', num: ['Amount'], bool: ['Deleted'], date: ['Date'], text: ['ID', 'Owner', 'Type', 'Note'] },
   gold: { tab: 'App_Gold', key: 'ID', num: ['Cost', 'Weight'], bool: ['Deleted'], date: ['Date'], text: ['ID'] },
   zakatGold: { tab: 'App_ZakatGold', key: 'Year', num: ['Price'], text: ['Year'] },
+  debts: { tab: 'App_Debts', key: 'ID', num: ['Amount'], bool: ['Settled', 'Deleted'], date: ['Date'], text: ['ID', 'From', 'To', 'Note', 'Investment'] },
   history: { tab: 'App_History', num: ['In', 'Out'], text: ['Owner', 'Kind', 'Label'] }
 };
 var SETTINGS = { start_tareq: 'num', start_faten: 'num', start_zeyad: 'num' };
@@ -137,6 +138,7 @@ function save_(person, what, row) {
   }
   if (!o[d.key]) throw new Error('Missing ID');
   if (what === 'moves' && (['tareq', 'faten', 'zeyad'].indexOf(o.Owner) < 0 || ['extra', 'withdrawal'].indexOf(o.Type) < 0)) throw new Error('Choose a person');
+  if (what === 'debts' && (['tareq', 'faten', 'zeyad'].indexOf(o.From) < 0 || ['tareq', 'faten', 'zeyad'].indexOf(o.To) < 0 || o.From === o.To)) throw new Error('Choose two different people');
   if (what === 'investments' && ['tbill', 'fd'].indexOf(o.Kind) < 0) throw new Error('Choose T-bill or fixed deposit');
   o.UpdatedBy = person; o.UpdatedAt = new Date().toISOString();
   var g = grid_(d.tab), k = g.head.indexOf(d.key), at = -1;

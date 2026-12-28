@@ -116,6 +116,16 @@
     return out;
   }
 
+  /* Money that sits in the wrong person's account. It never changes anyone's savings, only who holds the cash. */
+  const debts = (s, inv) => live(s.debts).filter((d) => !d.Settled && (!inv || d.Investment === inv));
+  const owed = (s, o) => debts(s).reduce((a, d) => a + (d.To === o ? n(d.Amount) : d.From === o ? -n(d.Amount) : 0), 0);
+  /* When an investment pays out to the person who is owed: what they pass on to each of the others. */
+  function payout(s, i) {
+    const list = debts(s, i.ID), to = list.length ? list[0].To : null; if (!to || list.some((d) => d.To !== to)) return null;
+    const v = invest(i);
+    return { to, back: v.back, rows: OWNERS.filter((o) => o !== to && v.own[o].put).map((o) => { const share = v.own[o].cost + v.own[o].profit, off = list.filter((d) => d.From === o).reduce((a, d) => a + n(d.Amount), 0); return { o, share, off, send: share - off }; }) };
+  }
+
   /* One person's money, line by line, newest first. */
   function ledger(s, o, today) {
     const L = [];
@@ -132,6 +142,6 @@
     return L;
   }
 
-  const Calc = { OWNERS, STREAMS, n, cap, days, iso, utc, addMonths, monthEnd, months, live, dueDate, rate, deposit, invest, position, isGift, paidGold, goldWeight, zakatDates, zakat, ledger };
+  const Calc = { OWNERS, STREAMS, n, cap, days, iso, utc, addMonths, monthEnd, months, live, dueDate, rate, deposit, invest, position, isGift, paidGold, goldWeight, zakatDates, zakat, ledger, debts, owed, payout };
   if (typeof module !== 'undefined') module.exports = Calc; else root.Calc = Calc;
 })(typeof window !== 'undefined' ? window : globalThis);

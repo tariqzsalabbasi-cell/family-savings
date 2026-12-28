@@ -127,6 +127,11 @@ function depRow(m, st, T) {
       : mine ? `<button class="btn slim" data-do="confirm" ${act}>Confirm</button>` : '<span class="soft small">Waiting</span>';
   return `<div class="${st.owner}"><span class="dot"></span><div class="g">${NAME[st.payer]} to ${toWhom(st)}<span class="small soft">${bd(d.amount)}</span></div>${right}</div>`;
 }
+const debtRow = (d) => `<button class="${d.From}" data-debt="${esc(d.ID)}"><span class="dot"></span><div class="g">${NAME[d.From]} owes ${NAME[d.To]}<span class="small soft">${esc(d.Note || day(d.Date))}</span></div><span class="num">${bd(d.Amount)}</span></button>`;
+function payoutBox(i) {
+  const p = C.payout(S, i); if (!p) return '';
+  return `<div class="pay"><b>When it pays out to ${NAME[p.to]}</b>${p.rows.map((r) => `<div><span>${r.send < 0 ? `${NAME[r.o]} still owes` : `Send ${NAME[r.o]}`}<span class="small soft">${bd(r.share)}${r.off ? ` less ${bd(r.off)} owed` : ''}</span></span><b class="num">${bd(Math.abs(r.send))}</b></div>`).join('')}</div>`;
+}
 function home(T) {
   const p = C.position(S, T, T), max = Math.max(...C.OWNERS.map((o) => p[o].total), 1), H = 144, m = T.slice(0, 7);
   const wait = pending(T), mine = wait.filter((x) => x.st.payer === me), other = wait.filter((x) => x.st.payer !== me);
@@ -136,6 +141,7 @@ function home(T) {
   <div class="stacks">${C.OWNERS.map((o) => { const q = p[o]; return `<button class="stack ${o}" data-person="${o}"><div class="box"><div class="cash" style="height:${Math.max(0, q.cash) / max * H}px"></div><div class="held" style="height:${q.invested / max * H}px"></div></div><b>${NAME[o]}</b><span class="num">${bd(q.total)}</span></button>`; }).join('')}</div>
   <div class="key"><span><i></i>Invested</span><span><i class="c"></i>Cash</span></div>
   ${wait.length ? `<section class="panel"><h2 class="h">${mine.length ? 'Your deposits' : 'Deposits'}</h2><div class="list">${mine.map((x) => `<div class="${x.st.owner}"><span class="dot"></span><div class="g">${mon(x.m)}, ${x.st.owner === me ? 'your savings' : 'Zeyad'}<span class="small soft">${bd(x.d.amount)}, due ${day(x.d.date)}</span></div><button class="btn slim" data-do="confirm" data-m="${x.m}" data-s="${x.st.id}">Confirm</button></div>`).join('')}${other.length ? `<div><span class="g soft">Waiting for ${NAME[other[0].st.payer]} to confirm ${other.length === 1 ? '1 deposit' : other.length + ' deposits'}</span></div>` : ''}</div></section>` : ''}
+  ${C.debts(S).length ? `<section><h2>To settle</h2><div class="list">${C.debts(S).map(debtRow).join('')}</div></section>` : ''}
   <section><h2>Coming up</h2><div class="list">${nx ? `<button data-tab="inv"><div class="g">${esc(nx.Name)}<span class="small soft">${nx.Maturity <= T ? 'Matured' : 'Matures'} ${day(nx.Maturity)}</span></div><span class="num">${bd(C.invest(nx).back)}</span></button>` : ''}<button data-tab="zak"><div class="g">Zakat<span class="small soft">${day(z.date)}</span></div><span class="num">${bd(z.total)}</span></button></div></section>
   <section><div class="h"><h2>Looking ahead</h2></div><select id="fc" aria-label="Month">${C.months(C.addMonths(m, 1), C.addMonths(m, 36)).map((x) => `<option value="${x}" ${x === fc ? 'selected' : ''}>End of ${mon(x)}</option>`).join('')}</select>
   <div class="list" style="margin-top:10px">${C.OWNERS.map((o) => `<div class="${o}"><span class="dot"></span><span class="g">${NAME[o]}</span><span class="num">${bd(f[o].total)}</span></div>`).join('')}<div><b class="g">Family</b><b class="num">${bd(f.all.total)}</b></div></div><p class="small soft" style="margin-top:8px">If every monthly deposit is made and current investments pay out. New investments are not guessed.</p></section>`;
@@ -154,12 +160,13 @@ function invCard(i, T) {
   <div class="flow"><div><span class="small soft">${tb ? 'Paid' : 'Principal'}</span><b>${bd(v.cost)}</b></div>${I.go}<div><span class="small soft">${tb ? 'Face value' : 'With profit'}</span><b>${bd(v.back)}</b></div></div>
   ${done ? `<p class="small soft">Received ${day(i.Received)}</p>` : `<div class="bar"><i style="width:${prog}%"></i></div><div class="under"><span>${i.Start > T ? 'Starts ' + day(i.Start) : left > 0 ? left + (left === 1 ? ' day left' : ' days left') : 'Matured'}</span><span>${day(i.Maturity)}</span></div>`}
   ${i.StartApprox ? '<p class="note">Add the real purchase date to see the yearly return.</p>' : `<p class="small soft" style="margin-top:8px">${pct(v.yearly)} a year</p>`}</button>
-  ${!done && left <= 0 ? `<button class="btn wide" style="margin-top:14px" data-receive="${esc(i.ID)}">Mark as received</button>` : ''}</div>`;
+  ${done ? '' : payoutBox(i)}${!done && left <= 0 ? `<button class="btn wide" style="margin-top:14px" data-receive="${esc(i.ID)}">Mark as received</button>` : ''}</div>`;
 }
 function inv(T) {
   const all = C.live(S.investments), a = all.filter((i) => !i.Received).sort((x, y) => (x.Maturity < y.Maturity ? -1 : 1)), d = all.filter((i) => i.Received).sort((x, y) => (x.Received < y.Received ? 1 : -1)), p = C.position(S, T, T);
   return `${top_('Invested')}<p class="soft">${bd(p.all.cash)} in cash is free to invest</p><div class="pair" style="margin:16px 0 18px"><button class="btn" data-new="tbill">Add T-bill</button><button class="btn" data-new="fd">Add fixed deposit</button></div>
   ${a.length ? a.map((i) => invCard(i, T)).join('') : '<p class="soft">Nothing is invested right now. Add a T-bill or a fixed deposit to start.</p>'}
+  <section><div class="h"><h2>To settle</h2><button class="link" data-debt="">Add</button></div>${C.debts(S).length ? `<div class="list">${C.debts(S).map(debtRow).join('')}</div>` : '<p class="soft">Nobody owes anything.</p>'}<p class="small soft" style="margin-top:8px">For when one of you paid for another. It does not change anyone’s savings.</p></section>
   ${d.length ? `<section><h2>Received</h2>${d.map((i) => invCard(i, T)).join('')}</section>` : ''}`;
 }
 function zakDate(T) { const L = C.zakatDates(S, 40), next = L.findIndex((d) => d >= T), prev = next > 0 ? L[next - 1] : null; return prev && C.days(prev, T) <= 45 ? prev : (L[next] || L[L.length - 1]); }
@@ -199,11 +206,11 @@ const F = (label, name, val, x = '') => `<label>${label}<input name="${name}" in
 const DT = (label, name, val, x = '') => `<label>${label}<input type="date" name="${name}" value="${esc(val || '')}" ${x}></label>`;
 const acts = (s, del) => `<p class="err" role="alert"></p><div class="acts">${del ? '<button type="button" class="btn no" data-del>Delete</button>' : '<button type="button" class="btn alt" data-close>Cancel</button>'}<button class="btn">${s}</button></div>`;
 /* read() returns {row} or throws a message; live() refreshes the preview while typing */
-function form(html, { what, read, msg, live, del }) {
+function form(html, { what, read, msg, live, del, then }) {
   sheet(`<form novalidate>${html}</form>`, (d) => {
     const f = $('form', d), err = (m) => { $('.err', d).textContent = m; };
     if (live) { f.oninput = () => live(f); live(f); }
-    f.onsubmit = async (e) => { e.preventDefault(); let row; try { row = read(f); } catch (x) { return err(x.message); } err(''); const b = $('.acts .btn:last-child', d); b.disabled = true; try { await save(what, row, msg); } catch (x) { err(x.message); } b.disabled = false; };
+    f.onsubmit = async (e) => { e.preventDefault(); let row; try { row = read(f); } catch (x) { return err(x.message); } err(''); const b = $('.acts .btn:last-child', d); b.disabled = true; try { await save(what, row, msg); if (then) try { await run(() => then(f)); draw(); } catch (x) { toast('Saved, but the amounts owed are still open. Mark them as paid.'); } } catch (x) { err(x.message); } b.disabled = false; };
     if (del) { const b = $('[data-del]', d); let sure = false; b.onclick = async () => { if (!sure) { sure = true; b.textContent = 'Tap again to delete'; return; } try { await save(what, del, 'Deleted'); } catch (x) { err(x.message); } }; }
     $$('.seg button', d).forEach((b) => { b.onclick = () => { $$('button', b.parentNode).forEach((x) => x.setAttribute('aria-pressed', x === b)); if (live) live(f); }; });
   });
@@ -251,15 +258,22 @@ function invForm(kind, id) {
       read: (f) => { const r = get(f), v = C.invest(r); if (!v.total) throw new Error('Enter at least one person’s amount.'); if (!r.Start || !r.Maturity) throw new Error('Enter both dates.'); if (r.Maturity <= r.Start) throw new Error('The maturity date must be after the start date.'); if (r.Start < S.settings.start_month + '-01') throw new Error(`Choose a start date from ${mon(S.settings.start_month)} on.`); if (tb && !(r.Debit > 0)) throw new Error('Enter the total taken from the account.'); if (tb && v.profit < 0) throw new Error('The total paid is more than the face value. Check the amounts.'); if (!tb && r.Rate === '' && r.Expected === '') throw new Error('Enter the rate or the exact profit.'); if (x.Received && (!r.Received || r.Received > today() || r.Received < r.Start)) throw new Error('Check the received date.'); if (x.Received && !tb && r.Profit === '') throw new Error('Enter the profit received.'); return r; } });
 }
 function receiveForm(id) {
-  const x = S.investments.find((q) => q.ID === id), v = C.invest(x), tb = x.Kind === 'tbill', T = today();
-  form(`<h2>Mark as received</h2><p class="soft">${esc(x.Name)}</p>${DT('Money arrived on', 'd', x.Maturity <= T ? x.Maturity : T, `max="${T}"`)}${tb ? `<div class="sum"><div><span>Face value</span><b>${bd(v.back)}</b></div><div><span>Profit</span><b class="good">${plus(v.profit)}</b></div></div>` : F('Profit the bank paid', 'p', Math.round(v.profit * 1000) / 1000) + '<p class="small soft" style="margin-top:6px">Filled in with the estimate. Change it if the bank paid a different amount.</p>'}${acts('Mark as received')}`,
-    { what: 'investments', msg: 'Received. The money is back in cash.', read: (f) => { if (!f.d.value || f.d.value > T || f.d.value < x.Start) throw new Error('Check the date.'); return { ID: id, Kind: x.Kind, Received: f.d.value, Profit: tb ? '' : need(f.p.value, 'the profit') }; } });
+  const x = S.investments.find((q) => q.ID === id), v = C.invest(x), tb = x.Kind === 'tbill', T = today(), pay = C.payout(S, x), owe = C.debts(S, id);
+  form(`<h2>Mark as received</h2><p class="soft">${esc(x.Name)}</p>${DT('Money arrived on', 'd', x.Maturity <= T ? x.Maturity : T, `max="${T}"`)}${tb ? `<div class="sum"><div><span>Face value</span><b>${bd(v.back)}</b></div><div><span>Profit</span><b class="good">${plus(v.profit)}</b></div></div>` : F('Profit the bank paid', 'p', Math.round(v.profit * 1000) / 1000) + '<p class="small soft" style="margin-top:6px">Filled in with the estimate. Change it if the bank paid a different amount.</p>'}${pay ? `${payoutBox(x)}<label class="check"><input type="checkbox" name="done" checked><span>The amounts owed are taken off, so mark them as paid</span></label>` : ''}${acts('Mark as received')}`,
+    { what: 'investments', msg: 'Received. The money is back in cash.', then: async (f) => { if (pay && f.done.checked) for (const d of owe) S = await api('save', { what: 'debts', row: { ID: d.ID, From: d.From, To: d.To, Settled: true } }); }, read: (f) => { if (!f.d.value || f.d.value > T || f.d.value < x.Start) throw new Error('Check the date.'); return { ID: id, Kind: x.Kind, Received: f.d.value, Profit: tb ? '' : need(f.p.value, 'the profit') }; } });
 }
 function giftForm(id) {
   const x = S.moves.find((q) => q.ID === id) || { ID: uid('mv'), Date: today(), Amount: '', Note: '' };
   form(`<h2>${id ? 'Gift' : 'Add a gift for Zeyad'}</h2><p class="soft">Cash added to his savings.</p>${F('Amount (BHD)', 'a', x.Amount)}${DT('Date', 'd', x.Date, `max="${today()}"`)}<label>From or occasion <span class="soft">(optional)</span><input name="n" maxlength="60" value="${esc(x.Note)}" placeholder="Such as Eid, from grandparents"></label>${acts('Save gift', !!id)}`,
     { what: 'moves', msg: 'Gift saved', del: id ? { ID: x.ID, Owner: 'zeyad', Type: 'extra', Deleted: true } : null,
       read: (f) => { const a = need(f.a.value, 'the amount'); if (!a) throw new Error('Enter the amount.'); if (!f.d.value || f.d.value > today()) throw new Error('Choose today or an earlier date.'); if (f.d.value < S.settings.start_month + '-01') throw new Error(`Choose a date from ${mon(S.settings.start_month)} on. Earlier gifts are already counted.`); return { ID: x.ID, Type: 'extra', Owner: 'zeyad', Amount: a, Date: f.d.value, Note: f.n.value.trim() }; } });
+}
+function debtForm(id) {
+  const x = (S.debts || []).find((q) => q.ID === id) || { ID: uid('debt'), From: me === 'tareq' ? 'faten' : 'tareq', To: me, Amount: '', Note: '', Investment: '', Date: today() }, act = C.live(S.investments).filter((i) => !i.Received || i.ID === x.Investment);
+  form(`<h2>${id ? 'To settle' : 'Add an amount owed'}</h2><p class="soft">Who owes?</p>${seg('f', C.OWNERS.map((o) => [o, NAME[o]]), x.From)}<p class="soft" style="margin-top:14px">Who is owed?</p>${seg('t', C.OWNERS.map((o) => [o, NAME[o]]), x.To)}${F('Amount (BHD)', 'a', x.Amount)}<label>What for <span class="soft">(optional)</span><input name="n" maxlength="60" value="${esc(x.Note)}" placeholder="Such as T-bill share and fee"></label>${act.length ? `<label>Take it off a payout <span class="soft">(optional)</span><select name="i"><option value="">No, paid separately</option>${act.map((i) => `<option value="${esc(i.ID)}" ${i.ID === x.Investment ? 'selected' : ''}>${esc(i.Name)}, ${day(i.Maturity)}</option>`).join('')}</select></label>` : ''}${id ? '<button type="button" class="btn alt wide" style="margin-top:18px" id="paid">Mark as paid</button>' : ''}${acts('Save', !!id)}`,
+    { what: 'debts', msg: 'Saved', del: id ? { ID: x.ID, From: x.From, To: x.To, Deleted: true } : null,
+      read: (f) => { const a = need(f.a.value, 'the amount'), from = segv(f, 'f'), to = segv(f, 't'); if (!a) throw new Error('Enter the amount.'); if (from === to) throw new Error('Choose two different people.'); return { ID: x.ID, From: from, To: to, Amount: a, Note: f.n.value.trim(), Investment: f.i ? f.i.value : x.Investment, Date: x.Date }; } });
+  if (id) $('#paid').onclick = () => save('debts', { ID: x.ID, From: x.From, To: x.To, Settled: true }, 'Marked as paid').catch((e) => { $('.err', dlg).textContent = e.message; });
 }
 function goldForm(id) {
   const x = S.gold.find((g) => g.ID === id) || { ID: '', Date: today(), Cost: '', Weight: '' }, key = uid(''), from0 = S.settings.start_month + '-01', isG = (f) => (id ? C.isGift(x) : segv(f, 'k') === 'gift');
@@ -289,7 +303,7 @@ function monthSheet(m) { sheet(`<h2>${mon(m)}</h2><div class="list">${C.STREAMS.
 const skipBtn = (m) => C.STREAMS.filter((st) => st.payer === me && C.deposit(S, m, st.id).status === 'waiting' && C.rate(S, st.id, m) > 0).map((st) => `<button class="link" style="padding-left:0;display:block" data-do="skip" data-m="${m}" data-s="${st.id}">Not paid this month: ${toWhom(st)}</button>`).join('');
 function personSheet(o) {
   const T = today(), p = C.position(S, T, T)[o];
-  sheet(`<h2>${NAME[o]}</h2><div class="list"><div><span class="g">Cash</span><span class="num">${bd(p.cash)}</span></div><div><span class="g">Invested</span><span class="num">${bd(p.invested)}</span></div><div><b class="g">Total</b><b class="num">${bd(p.total)}</b></div></div><section><h2 class="h">Every change</h2><div class="list">${C.ledger(S, o, T).map((l) => `<div><div class="g">${esc(l.label)}<span class="small soft">${day(l.date)}</span></div><span class="num ${l.amount > 0 ? 'good' : ''}">${l.label === 'Starting balance' ? bd(l.amount) : plus(l.amount)}</span></div>`).join('')}</div></section><div class="acts"><button class="btn alt" data-close>Close</button></div>`);
+  sheet(`<h2>${NAME[o]}</h2><div class="list"><div><span class="g">Cash</span><span class="num">${bd(p.cash)}</span></div><div><span class="g">Invested</span><span class="num">${bd(p.invested)}</span></div><div><b class="g">Total</b><b class="num">${bd(p.total)}</b></div></div>${C.owed(S, o) ? `<section><h2 class="h">In the bank</h2><div class="list">${C.debts(S).filter((d) => d.From === o || d.To === o).map((d) => `<div><span class="g">${d.To === o ? `Owed by ${NAME[d.From]}` : `Owes ${NAME[d.To]}`}</span><span class="num">${bd(d.Amount)}</span></div>`).join('')}<div><div class="g"><b>Should be in the account now</b><span class="small soft">Cash ${C.owed(S, o) > 0 ? 'less what is owed to' : 'plus what is owed by'} ${NAME[o]}</span></div><b class="num">${bd(p.cash - C.owed(S, o))}</b></div></div></section>` : ''}<section><h2 class="h">Every change</h2><div class="list">${C.ledger(S, o, T).map((l) => `<div><div class="g">${esc(l.label)}<span class="small soft">${day(l.date)}</span></div><span class="num ${l.amount > 0 ? 'good' : ''}">${l.label === 'Starting balance' ? bd(l.amount) : plus(l.amount)}</span></div>`).join('')}</div></section><div class="acts"><button class="btn alt" data-close>Close</button></div>`);
 }
 function pinSheet() {
   sheet(`<form><h2>Change my PIN</h2><label>New PIN, 4 digits<input name="a" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><label>Enter it again<input name="b" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label>${acts('Change PIN')}</form>`, (d) => {
@@ -315,7 +329,7 @@ document.addEventListener('click', (e) => {
   }
   else if (d.rate) rateForm(d.rate); else if (d.move) moveForm(d.move, d.id); else if (d.month) monthSheet(d.month);
   else if (d.new) invForm(d.new); else if (d.inv) { const x = S.investments.find((q) => q.ID === d.inv); invForm(x.Kind, x.ID); } else if (d.receive) receiveForm(d.receive);
-  else if (d.zy) { zy = d.zy; draw(); } else if (d.gprice) gpriceForm(d.gprice); else if ('gold' in d) goldForm(d.gold || undefined); else if ('gift' in d) giftForm(d.gift || undefined);
+  else if (d.zy) { zy = d.zy; draw(); } else if (d.gprice) gpriceForm(d.gprice); else if ('gold' in d) goldForm(d.gold || undefined); else if ('gift' in d) giftForm(d.gift || undefined); else if ('debt' in d) debtForm(d.debt || undefined);
   else if (d.person) personSheet(d.person); else if ('start' in d) startForm(); else if (d.set) settingsDo(d.set);
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'fc') { fc = e.target.value; draw(); } });
